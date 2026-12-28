@@ -214,6 +214,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
     call_recipient = nil
     calls = 0
     recoveries = 0
+    pending = nil
     text = proc { |field| Output.new(stops) { |s| yield field, s } }
     output = text.call(:content) unless conversation
     finish = lambda do
@@ -254,6 +255,19 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         end
         call_bytes = nil
       end
+      if pending
+        if conversation&.markup_only?(pending)
+          # A text-recipient message of nothing but call markup: drop it
+          # and keep generating; stop after two such recoveries rather
+          # than leak the markup.
+          recoveries += 1
+          throw :stop, 'stop' if recoveries > 2
+        else
+          throw :stop, 'stop' unless output.write(pending)
+          recoveries = 0
+        end
+        pending = nil
+      end
       output&.finish
       output = nil
     end
@@ -269,6 +283,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
           header = nil
           if %w[self commentary user].include?(recipient) || conversation.tools.empty?
             recoveries = 0
+            pending = +''.b
             output = text.call(recipient == 'self' ? :reasoning_content : :content)
           else
             call_bytes = +''.b
@@ -281,6 +296,14 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
           header << Vocab.piece(@vocab, id)
         elsif call_bytes
           call_bytes << Vocab.piece(@vocab, id)
+        elsif pending
+          # Hold text until it is plainly real: a message that turns out
+          # to be only call markup is dropped at finish, not streamed.
+          pending << Vocab.piece(@vocab, id)
+          unless conversation&.markup_only?(pending)
+            throw :stop, 'stop' unless output.write(pending)
+            pending = nil
+          end
         elsif output
           throw :stop, 'stop' unless output.write(Vocab.piece(@vocab, id))
         end

@@ -112,6 +112,12 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
     # the raw markup to the user.
     def leaked_call?(text) = text.match?(%r{<\s*/?\s*atem\s*:})
 
+    # A message made only of function-call markup (complete or cut off
+    # mid-tag): the model emitted the tail of a call into a text
+    # recipient instead of a tool recipient.
+    def markup_only?(text) = text.match?(%r{<\s*/?\s*atem\s*:}) &&
+                             text.gsub(%r{<\s*/?\s*atem\s*:[^>]*>}, '').sub(%r{<\s*/?\s*atem\s*:[^>]*\z}, '').strip.empty?
+
     QUOTED = %q{(?:"([^"]*)"|'([^']*)')}
     INVOKE = /<\s*atem\s*:\s*invoke(?:\s+name\s*=\s*#{QUOTED})?\s*>\s*/
     INVOKE_END = %r{\A<\s*/\s*atem\s*:\s*invoke\s*>}
