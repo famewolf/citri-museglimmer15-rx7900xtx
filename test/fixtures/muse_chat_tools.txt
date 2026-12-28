@@ -2,8 +2,6 @@
 
 Knowledge cutoff: 2026-02-28.
 
-Current date: @DATE@.
-
 Be terse.
 
 In this environment you have access to a set of tools you can use to answer the user's question.

@@ -59,7 +59,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
 
     def system_message(strength)
       ['You are an open source large language model trained by Meta Superintelligence Labs',
-       "Knowledge cutoff: #{CUTOFF_DATE}.", "Current date: #{Time.now.strftime('%Y-%m-%d')}.",
+       "Knowledge cutoff: #{CUTOFF_DATE}.",
        strength, RECIPIENTS].join("\n\n")
     end
 

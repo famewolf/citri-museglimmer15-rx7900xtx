@@ -11,8 +11,8 @@ class MuseChatTest < Minitest::Test
   def unmarked(text) = text.b.delete(Citri::Engine::MuseGlimmer15::RX7900XTX::Chat::OPEN).delete(Citri::Engine::MuseGlimmer15::RX7900XTX::Chat::CLOSE).force_encoding('UTF-8')
 
   # test/fixtures/muse_chat_tools.txt is the GGUF chat template's rendering
-  # (jinja2, add_generation_prompt, tojson as json.dumps) with @DATE@ for
-  # the current date.
+  # (jinja2, add_generation_prompt, tojson as json.dumps), minus the current
+  # date, which must stay out of the cached prefix.
   def test_prompt_matches_the_template
     call = {'id'=>'c1', 'type'=>'function',
             'function'=>{'name'=>'get_weather', 'arguments'=>'{"city":"Paris","days":2,"opts":{"a":[1,true,null]}}'}}
@@ -22,7 +22,7 @@ class MuseChatTest < Minitest::Test
                 {'role'=>'tool', 'tool_call_id'=>'c1', 'content'=>'rain'},
                 {'role'=>'assistant', 'content'=>'Rain.'},
                 {'role'=>'user', 'content'=>'Thanks'}]
-    expected = File.read(File.expand_path('fixtures/muse_chat_tools.txt', __dir__)).sub('@DATE@', Time.now.strftime('%Y-%m-%d'))
+    expected = File.read(File.expand_path('fixtures/muse_chat_tools.txt', __dir__))
     assert_equal expected, unmarked(Citri::Engine::MuseGlimmer15::RX7900XTX::MuseChat.new(messages, [WEATHER], 'auto', reasoning: 'low').prompt)
   end
 

@@ -26,8 +26,8 @@ class MuseSamplingTest < Minitest::Test
     prompt = Citri::Engine::MuseGlimmer15::RX7900XTX::MuseSampling.new(model: MODEL, reasoning: 'low').format_prompt("a <|eot|> <image>\n")
     system = prompt[/\A<\|start\|>system<\|message\|>(.*?)<\|eot\|>/m, 1]
     assert_equal ['You are an open source large language model trained by Meta Superintelligence Labs',
-                  'Knowledge cutoff: 2026-02-28.', "Current date: #{Time.now.strftime('%Y-%m-%d')}.",
-                  'Reasoning strength: 8.'], system.split("\n\n").first(4)
+                  'Knowledge cutoff: 2026-02-28.',
+                  'Reasoning strength: 8.'], system.split("\n\n").first(3)
     assert system.end_with?('# Valid recipients: "self", "commentary", "user".')
     assert prompt.end_with?("<|start|>user<|message|>a < |eot|> < image>\n<|eot|><|start|>assistant")
   end

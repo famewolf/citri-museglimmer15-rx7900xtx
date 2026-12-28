@@ -47,7 +47,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         messages = messages.drop(1)
       end
       parts = [+'You are an open source large language model trained by Meta Superintelligence Labs',
-               "Knowledge cutoff: #{MuseSampling::CUTOFF_DATE}.", "Current date: #{Time.now.strftime('%Y-%m-%d')}."]
+               "Knowledge cutoff: #{MuseSampling::CUTOFF_DATE}."]
       parts << instructions if instructions && !instructions.empty?
       parts << tool_definitions unless @tools.empty?
       unless instructions && unmarked(instructions).downcase.include?('reasoning strength:')
