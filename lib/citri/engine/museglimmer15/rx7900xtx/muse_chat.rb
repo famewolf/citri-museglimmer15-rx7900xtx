@@ -118,6 +118,14 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
     def markup_only?(text) = text.match?(%r{<\s*/?\s*atem\s*:}) &&
                              text.gsub(%r{<\s*/?\s*atem\s*:[^>]*>}, '').sub(%r{<\s*/?\s*atem\s*:[^>]*\z}, '').strip.empty?
 
+    # Function-call markup stripped from text shown to the user: complete
+    # tags and a tag cut off at the end of the message.
+    def strip_call_markup(text)
+      text = text.gsub(%r{<\s*/?\s*atem\s*:[^>]*>}, '')
+      text = text.sub(%r{<\s*/?\s*atem\s*:[^>]*\z}, '')
+      text.sub(%r{<\s*/?\s*(?:a(?:t(?:em?)?)?)?\z}, '')
+    end
+
     QUOTED = %q{(?:"([^"]*)"|'([^']*)')}
     INVOKE = /<\s*atem\s*:\s*invoke(?:\s+name\s*=\s*#{QUOTED})?\s*>\s*/
     INVOKE_END = %r{\A<\s*/\s*atem\s*:\s*invoke\s*>}
