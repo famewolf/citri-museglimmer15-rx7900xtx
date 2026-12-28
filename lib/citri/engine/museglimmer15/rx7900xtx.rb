@@ -213,6 +213,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
     call_bytes = nil
     call_recipient = nil
     calls = 0
+    recoveries = 0
     text = proc { |field| Output.new(stops) { |s| yield field, s } }
     output = text.call(:content) unless conversation
     finish = lambda do
@@ -226,11 +227,27 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         else
           found = []
         end
-        if found.empty? || !body.empty?
+        if found.empty?
+          # Unparseable tool-recipient body: a call cut off mid-emission
+          # still carries its markup. Suppress the leak and keep
+          # generating instead of ending the turn; after two such
+          # recoveries, fall back to stopping.
+          recoveries += 1
+          if conversation.leaked_call?(body) && recoveries <= 2
+            # suppressed: drop the partial call
+          elsif recoveries > 2
+            throw :stop, 'stop'
+          else
+            content = text.call(:content)
+            throw :stop, 'stop' unless content.write(body)
+            content.finish
+          end
+        elsif !body.empty?
           content = text.call(:content)
           throw :stop, 'stop' unless content.write(body)
           content.finish
         end
+        recoveries = 0 unless found.empty?
         found.each do |tool_call|
           yield :tool_calls, [tool_call.merge(index: calls)]
           calls += 1
@@ -251,6 +268,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
           recipient = header.force_encoding('UTF-8').scrub[/\bto=(\S+)/, 1] || 'user'
           header = nil
           if %w[self commentary user].include?(recipient) || conversation.tools.empty?
+            recoveries = 0
             output = text.call(recipient == 'self' ? :reasoning_content : :content)
           else
             call_bytes = +''.b

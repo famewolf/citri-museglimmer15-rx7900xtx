@@ -106,6 +106,12 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
       function_call(name, args) if rest.empty?
     end
 
+    # A tool-recipient body that still carries function-call markup after
+    # both parsers failed: a call cut off mid-emission. It has no
+    # recoverable content, so the caller drops it rather than leaking
+    # the raw markup to the user.
+    def leaked_call?(text) = text.match?(%r{<\s*/?\s*atem\s*:})
+
     QUOTED = %q{(?:"([^"]*)"|'([^']*)')}
     INVOKE = /<\s*atem\s*:\s*invoke(?:\s+name\s*=\s*#{QUOTED})?\s*>\s*/
     INVOKE_END = %r{\A<\s*/\s*atem\s*:\s*invoke\s*>}
