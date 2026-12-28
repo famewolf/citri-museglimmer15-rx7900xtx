@@ -240,7 +240,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
             throw :stop, 'stop'
           else
             content = text.call(:content)
-            throw :stop, 'stop' unless content.write(body)
+            throw :stop, 'stop' unless content.write(conversation.strip_call_markup(body))
             content.finish
           end
         elsif !body.empty?
@@ -263,7 +263,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
           recoveries += 1
           throw :stop, 'stop' if recoveries > 2
         else
-          throw :stop, 'stop' unless output.write(pending)
+          throw :stop, 'stop' unless output.write(conversation.strip_call_markup(pending))
           recoveries = 0
         end
         pending = nil
@@ -297,13 +297,9 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         elsif call_bytes
           call_bytes << Vocab.piece(@vocab, id)
         elsif pending
-          # Hold text until it is plainly real: a message that turns out
-          # to be only call markup is dropped at finish, not streamed.
+          # Hold the whole message to finish: markup streamed after real
+          # text (a call tail in a text recipient) leaks raw otherwise.
           pending << Vocab.piece(@vocab, id)
-          unless conversation&.markup_only?(pending)
-            throw :stop, 'stop' unless output.write(pending)
-            pending = nil
-          end
         elsif output
           throw :stop, 'stop' unless output.write(Vocab.piece(@vocab, id))
         end
