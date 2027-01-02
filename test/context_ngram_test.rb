@@ -155,17 +155,19 @@ class ContextNgramTest < Minitest::Test
   class DFlash2
     def initialize(log) = @log = log
     def inject(*, defer:) = (@log << :features; @pending = true)
-    def lattice(*) = (@log << :lattice; @pending = false; ([*900...916]+[0.0]*256).pack('e*')*7)
+    def lattice(*) = (@log << :lattice; @pending = false; rows)
+    def rest_lattice = rows
     def flush_injection = (@log << :flush if @pending; @pending = false)
+    private def rows = ([*900...916]+[0.0]*256).pack('e*')*7
   end
 
   def decode(prompt, reply, engine, capacity = 1_000)
     target, dflash2 = Target.new(prompt, reply, log = []), DFlash2.new(log)
     dflash2.inject(defer: true)
     out = []
-    drafter = engine.allocate.drafter(M::DFlash2::Drafter.new(dflash2))
+    drafter = engine.allocate.drafter(M::DFlash2::Drafter.new(dflash2, 1))
     M::Vocab.stub(:eog?, false) do
-      M::MuseDFlash.decode(target, dflash2, nil, reply.first, reply.size, capacity, 16, M::Sampling.new(temperature: 0), Random.new(1), drafter: drafter) { |id| out << id }
+      M::MuseDFlash.decode(target, dflash2, nil, reply.first, reply.size, capacity, 16, M::Sampling.new(temperature: 0), 1, drafter: drafter) { |id| out << id }
     end
     assert_equal reply, out
     [target.widths, log]
@@ -203,5 +205,72 @@ class ContextNgramTest < Minitest::Test
     widths, = decode(prompt, reply, TooLong, prompt.size+reply.size)
     assert_equal [16, 16, 8], widths.first(3)
     assert_equal [1], widths.drop(3).uniq
+  end
+
+  # A row of the target at a text position: the token expected there, with
+  # another one that may be drawn instead.
+  def sampled_row(expected, position)
+    [expected.(position), 1.0, 9000+position%500, 0.0].pack('L<eL<e')
+  end
+
+  # The text of direct draws at a seed, from the given position, one per token.
+  def draws(expected, sampling, seed, limit, position)
+    seq = [sampling.sample(sampled_row(expected, position), seed, position)]
+    seq << sampling.sample(sampled_row(expected, position += 1), seed, position) while seq.size < limit
+    seq
+  end
+
+  # A target with two candidates at every position, so that a draft cannot
+  # change which token the target draws.
+  class SampledTarget
+    attr_reader :tokens, :widths
+    def initialize(prompt, expected, row)
+      @tokens, @expected, @row, @widths = prompt.dup, expected, row, []
+    end
+    def position = @tokens.size
+    def verify(ids, parents: nil)
+      @widths << ids.size
+      @ids = ids
+      depths = [0]
+      ids.each_index { |row| depths[row] = depths[parents ? parents[row] : row-1]+1 if row > 0 }
+      depths.map { |depth| @row.(@expected, position+1+depth) }
+    end
+    def commit(rows) = @tokens.concat(@ids.values_at(*rows))
+  end
+
+  def sampled_decode(prompt, anchor, sampling, seed, engine, limit, expected)
+    log = []
+    target = SampledTarget.new(prompt, expected, method(:sampled_row))
+    dflash2 = DFlash2.new(log)
+    dflash2.inject(defer: true)
+    out = []
+    drafter = engine.allocate.drafter(M::DFlash2::Drafter.new(dflash2, seed))
+    M::Vocab.stub(:eog?, false) do
+      M::MuseDFlash.decode(target, dflash2, nil, anchor, limit, 1_000, 16, sampling, seed, drafter: drafter) { |id| out << id }
+    end
+    [out, target.widths, log]
+  end
+
+  # The draws stay exact through the drafter around DFlash2's, with the
+  # context lookup used and with it left out.
+  def test_draws_stay_exact_with_and_without_context_lookup
+    prompt = [*1..16, 50, 51, *1..16]
+    start = prompt.size
+    expected = lambda do |p|
+      p < start ? 1+p%16 : p == start ? 50 : p == start+1 ? 51 : 1+(p-start-2)%16
+    end
+    sampling = M::Sampling.new(temperature: 1.0, top_p: 1.0)
+    limit = 24
+    seed = 3
+    want = draws(expected, sampling, seed, limit, start)
+    assert_equal 50, want.first
+    # Without the context lookup.
+    out, widths, = sampled_decode(prompt, want.first, sampling, seed, M, limit, expected)
+    assert_equal want, out
+    assert_operator widths.size, :>, 1
+    # With it, in rounds that the lookup drafts.
+    out, widths, log = sampled_decode(prompt, want.first, sampling, seed, Ngram, limit, expected)
+    assert_equal want, out
+    assert_operator log.count(:lattice), :<, widths.size
   end
 end

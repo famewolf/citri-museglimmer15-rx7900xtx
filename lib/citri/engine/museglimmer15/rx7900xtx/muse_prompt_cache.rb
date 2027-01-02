@@ -361,13 +361,13 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
       @slots&.use(slot)
       restore_text(timings)
       restore_drafter(boundary, timings) if @share_drafter
-      rng = Random.new(seed)
-      token = sampling.sample(@target.step(ids.last), rng) { @target.logits(0) }
+      seed &= 2**64-1
+      token = sampling.sample(@target.step(ids.last), seed, position = ids.size) { @target.logits(0) }
       @drafter&.inject(boundary, 0, 1, defer: true)
       timings&.finish_prompt
       if @drafter
-        _, _, drafted, accepted, = MuseDFlash.decode(@target, @drafter, @vocab, token, limit, @capacity, @target.widest, sampling, rng,
-                                                     between: method(:take_turns), drafter: @wrap_drafter.call(DFlash2::Drafter.new(@drafter)), &emit)
+        _, _, drafted, accepted, = MuseDFlash.decode(@target, @drafter, @vocab, token, limit, @capacity, @target.widest, sampling, seed,
+                                                     between: method(:take_turns), drafter: @wrap_drafter.call(DFlash2::Drafter.new(@drafter, seed)), &emit)
         timings&.record_drafts(drafted, accepted)
       else
         limit.times do |i|
@@ -375,7 +375,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
           yield token
           sampling = sampling.after_token(token)
           next unless i+1 < limit
-          token = sampling.sample(@target.step(token), rng) { @target.logits(0) }
+          token = sampling.sample(@target.step(token), seed, position += 1) { @target.logits(0) }
           take_turns
         end
       end

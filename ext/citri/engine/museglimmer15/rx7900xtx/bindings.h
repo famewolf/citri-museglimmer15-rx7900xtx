@@ -13,4 +13,5 @@ void citri_init_compute(VALUE citri);
 void citri_init_weights(VALUE citri);
 void citri_init_vocab(VALUE citri);
 void citri_init_vision(VALUE citri);
+void citri_init_race(VALUE citri);
 const struct llama_model *citri_vocab_model(VALUE vocab);

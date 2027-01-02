@@ -74,7 +74,7 @@ class MuseSamplingTest < Minitest::Test
     logits.each { |text, value| all[Tokens.id(text)] = value }
     row = all.each_with_index.max_by(count) { |v, _| v }.flat_map { |v, id| [id, v] }.pack('L<e'*count)
     read = 0
-    id = settings.sample(row, Random.new(1)) { read += 1; full ? all.pack('e*') : flunk('read all logits') }
+    id = settings.sample(row, 1, 7) { read += 1; full ? all.pack('e*') : flunk('read all logits') }
     [id, read]
   end
 
@@ -105,5 +105,125 @@ class MuseSamplingTest < Minitest::Test
       free = m::MuseSampling.new(model: MODEL, temperature: 0).keep_to(nil, nil)
       assert_same free, free.for_generation(:vocab, [])
     end } }
+  end
+
+  # With tools active, a refused token gives its share of the draw to the
+  # accepted ones, and those keep the target's distribution among themselves.
+  def test_draws_with_tools_follow_the_target
+    m = Citri::Engine::MuseGlimmer15::RX7900XTX
+    tools = %w[write shell].map { |name| {'type'=>'function', 'function'=>{'name'=>name}} }
+    chat = m::MuseChat.new([{'role'=>'user', 'content'=>'Hi'}], tools, 'auto', {'reasoning_effort'=>'low'})
+    m::Vocab.stub(:tokens, ->(_, text, *) { [Tokens.id(text)] }) do
+      m::Vocab.stub(:piece, ->(_, id) { Tokens.piece(id) }) do
+        m::Vocab.stub(:size, Tokens.size) do
+          settings = m::MuseSampling.new(model: MODEL, temperature: 1, top_p: 1, top_k: 6, presence_penalty: 0)
+                       .keep_to(chat.call_format, m::TokenIds.new(:vocab)).for_generation(:vocab, [])
+          settings = ' to='.chars.reduce(settings) { |s, t| s.after_token(Tokens.id(t)) }
+          all = Array.new(Tokens.size) { |id| -10.0-id }
+          {'x'=>99, 'y'=>98, 'z'=>97, 'q'=>96, 'shell'=>50, 'write'=>49}.each { |text, value| all[Tokens.id(text)] = value }
+          row = all.each_with_index.max_by(6) { |v, _| v }.flat_map { |v, id| [id, v] }.pack('L<e'*6)
+          n = 20_000
+          draws = Array.new(n) { |i| settings.sample(row, i, 3) { all.pack('e*') } }.tally
+          assert_equal [Tokens.id('shell'), Tokens.id('write')].sort, draws.keys.sort
+          p_shell = 1.0/(1+Math.exp(-(50-49))) # at temperature 1
+          assert_in_delta p_shell, draws.fetch(Tokens.id('shell'))/n.to_f, 0.015
+        end
+      end
+    end
+  end
+
+  # Draws with tools active when a refused token shares the row with accepted
+  # ones; the second draw follows the base's truncated distribution.
+  def tool_draws(weights, top_p:, top_k:, n:)
+    m = Citri::Engine::MuseGlimmer15::RX7900XTX
+    tools = %w[write shell].map { |name| {'type'=>'function', 'function'=>{'name'=>name}} }
+    chat = m::MuseChat.new([{'role'=>'user', 'content'=>'Hi'}], tools, 'auto', {'reasoning_effort'=>'low'})
+    m::Vocab.stub(:tokens, ->(_, text, *) { [Tokens.id(text)] }) do
+      m::Vocab.stub(:piece, ->(_, id) { Tokens.piece(id) }) do
+        m::Vocab.stub(:size, Tokens.size) do
+          settings = m::MuseSampling.new(model: MODEL, temperature: 1, top_p: top_p, top_k: top_k)
+                       .keep_to(chat.call_format, m::TokenIds.new(:vocab)).for_generation(:vocab, [])
+          settings = ' to='.chars.reduce(settings) { |s, t| s.after_token(Tokens.id(t)) }
+          all = Array.new(Tokens.size, -60.0)
+          weights.each { |text, p| all[Tokens.id(text.to_s)] = Math.log(p) }
+          count = [top_k, 3].min
+          row = all.each_with_index.max_by(count) { |v, _| v }.flat_map { |v, id| [id, v] }.pack('L<e'*count)
+          Array.new(n) { |i| settings.sample(row, i, 3) { all.pack('e*') } }.tally
+        end
+      end
+    end
+  end
+
+  # Two outcomes: 10.83 is passed once in a thousand.
+  def assert_write_chance(expected, draws, n)
+    writes = draws.fetch(Tokens.id('write'), 0)
+    chi = (writes-n*expected)**2/(n*expected*(1-expected))
+    assert_operator chi, :<, 10.83, "write #{writes}/#{n}, expected #{expected}"
+  end
+
+  # Accepted tokens inside and outside the first nucleus; write is outside it
+  # (top_p 0.95).
+  def test_redraw_follows_the_target_inside_and_outside_the_nucleus
+    n = 20_000
+    draws = tool_draws({x: 0.50, shell: 0.47, write: 0.03}, top_p: 0.95, top_k: 64, n: n)
+    assert_equal [Tokens.id('shell'), Tokens.id('write')].sort, draws.keys.sort
+    # Base: x is refused with chance 0.5/0.97; the redraw takes write with
+    # 0.03/0.5 from the accepted tokens.
+    assert_write_chance 0.03/0.97, draws, n
+  end
+
+  # top_k 2 keeps write and the refused x in the row; shell is accepted only
+  # after the redraw.
+  def test_redraw_follows_the_target_across_the_top_k_cut
+    n = 20_000
+    draws = tool_draws({x: 1.0, shell: 1.0, write: 1.0}, top_p: 1.0, top_k: 2, n: n)
+    assert_equal [Tokens.id('shell'), Tokens.id('write')].sort, draws.keys.sort
+    # Base: write is drawn first (1/2) or after refusing x (1/2*1/2).
+    assert_write_chance 0.75, draws, n
+  end
+
+  # The second draw must not reuse the first draw's race, nor the race of
+  # another position or neighboring seed.
+  def test_redraw_does_not_overlap_other_draws
+    m = Citri::Engine::MuseGlimmer15::RX7900XTX
+    names = %w[a b c d e f g h]
+    tools = names.map { |name| {'type'=>'function', 'function'=>{'name'=>name}} }
+    chat = m::MuseChat.new([{'role'=>'user', 'content'=>'Hi'}], tools, 'auto', {'reasoning_effort'=>'low'})
+    m::Vocab.stub(:tokens, ->(_, text, *) { [Tokens.id(text)] }) do
+      m::Vocab.stub(:piece, ->(_, id) { Tokens.piece(id) }) do
+        m::Vocab.stub(:size, Tokens.size) do
+          settings = m::MuseSampling.new(model: MODEL, temperature: 1, top_p: 1, top_k: names.size)
+                       .keep_to(chat.call_format, m::TokenIds.new(:vocab)).for_generation(:vocab, [])
+          settings = ' to='.chars.reduce(settings) { |s, t| s.after_token(Tokens.id(t)) }
+          all = Array.new(Tokens.size, -60.0)
+          names.each { |name| all[Tokens.id(name)] = 0.0 }
+          # Only a refused token in the row: every draw comes from the redraw.
+          refused = [Tokens.id('x'), 0.0].pack('L<e')
+          count = names.size
+          direct = all.each_with_index.max_by(count) { |v, _| v }.flat_map { |v, id| [id, v] }.pack('L<e'*count)
+          sampler = m::Sampling.new(temperature: 1, top_p: 1, top_k: count)
+          n = 512
+          redraws = Array.new(n) { |i| settings.sample(refused, 10+i, 5+(i%3)) { all.pack('e*') } }
+          assert_equal redraws.first, settings.sample(refused, 10, 5) { all.pack('e*') }
+          # The redraw is the draw of the derived seed at the same text position.
+          derived = Array.new(n) { |i| sampler.sample(direct, m::MuseSampling.redraw_seed(10+i), 5+(i%3)) }
+          assert_equal derived, redraws
+          [['same position', false, 0, 0], ['next position', false, 0, 1], ['previous position', false, 0, -1],
+           ['next seed', false, 1, 0], ['previous seed', false, -1, 0],
+           ['derived next position', true, 0, 1], ['derived previous position', true, 0, -1]].each do |label, use_derived, ds, dp|
+            same = redraws.each_with_index.count do |id, i|
+              seed = 10+i+ds
+              seed = m::MuseSampling.redraw_seed(seed) if use_derived
+              sampler.sample(direct, seed, 5+(i%3)+dp) == id
+            end
+            assert_operator same, :<, n/2, "redraw matches #{label}"
+          end
+          counts = redraws.tally
+          chi = names.sum { |name| e = n.to_f/names.size; (counts.fetch(Tokens.id(name), 0)-e)**2/e }
+          # 7 degrees of freedom: 24.32 is passed once in a thousand.
+          assert_operator chi, :<, 24.32
+        end
+      end
+    end
   end
 end

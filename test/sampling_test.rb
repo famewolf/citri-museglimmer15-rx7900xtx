@@ -56,6 +56,27 @@ class SamplingTest < Minitest::Test
     assert_equal({12=>1.0}, Citri::Engine::MuseGlimmer15::RX7900XTX::Sampling.new(temperature: 1, min_p: 1).target(row))
   end
 
+  # Draws of a row with many seeds and positions follow its probabilities, and
+  # those of neighboring positions do not depend on each other.
+  def test_draws_follow_the_target
+    ids = [7, 200_000, 31, 5, 90, 11]
+    row = ids.zip([2.0, 1.5, 1.0, 0.0, -1.0, -8.0]).flatten.pack('L<e'*6)
+    settings = Citri::Engine::MuseGlimmer15::RX7900XTX::Sampling.new(temperature: 0.8, top_p: 0.99, top_k: 6)
+    p = settings.target(row)
+    assert_equal ids.first(5), p.keys
+    n = 40_000
+    [->(i) { [i, 1000] }, ->(i) { [3, i] }, ->(i) { [-i & 2**64-1, 2*i] }].each do |place|
+      draws = Array.new(n) { |i| settings.sample(row, *place.(i)) }
+      counts = draws.tally
+      # 4 and 24 degrees of freedom: 18.5 and 51 are passed once in a thousand.
+      assert_operator p.sum { |id, q| (counts.fetch(id, 0)-n*q)**2/(n*q) }, :<, 18.5
+      pairs = draws.each_slice(2).tally
+      chi = p.keys.product(p.keys).sum { |a, b| e = n/2*p[a]*p[b]; (pairs.fetch([a, b], 0)-e)**2/e }
+      assert_operator chi, :<, 51
+    end
+    assert_equal 7, Citri::Engine::MuseGlimmer15::RX7900XTX::Sampling.new(temperature: 0).sample(row, 1, 1)
+  end
+
   def test_invalid_arguments
     [{reasoning: 'medium'}, {temperature: -1}, {reasoning_temperature: -0.1},
      {reasoning_temperature: Float::NAN}, {top_k: 65}, {top_p: 0},

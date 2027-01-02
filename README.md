@@ -6,8 +6,8 @@ The table below shows the throughput in tokens/s on an RX 7900 XTX with [Strata'
 
 | Workload | Prefill | Decode | Prefill (DFlash2) | Decode (DFlash2) |
 | --- | ---: | ---: | ---: | ---: |
-| English | 1,553 | 51.1 | 1,565 | 146.7 ± 8.1 |
-| Python | 1,555 | 51.2 | 1,564 | 171.9 ± 14.6 |
+| English | 1,553 | 51.1 | 1,565 | 161.4 ± 11.2 |
+| Python | 1,555 | 51.2 | 1,564 | 188.3 ± 19.4 |
 
 For answers that mostly repeat text from the conversation, such as returning a file after a small edit, a `ContextNgram` engine is also provided; decoding can exceed 500 tokens/s under such conditions.
 

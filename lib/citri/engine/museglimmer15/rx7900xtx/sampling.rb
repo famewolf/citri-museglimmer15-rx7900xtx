@@ -1,4 +1,6 @@
 require_relative 'base'
+require_relative 'native'
+
 class Citri::Engine::MuseGlimmer15::RX7900XTX
   class Sampling
     EFFORTS = %w[off low high xhigh].freeze
@@ -78,14 +80,11 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
       Sampling.distribution(ids,logits,@temperature,@top_p,@min_p)
     end
 
-    def self.draw(dist,rng)
-      r = rng.rand*dist.values.sum
-      dist.each { |id,w| return id if (r-=w)<0 }
-      dist.keys.last
-    end
-
-    def sample(row,rng)
-      Sampling.draw(target(row),rng)
+    # The token at a position of the text, drawn from target(row). The draw
+    # depends on the seed, the position and the row alone (see src/race.c), so
+    # that drafts can take it into account before the row is known.
+    def sample(row,seed,position)
+      Race.draw(row, @temperature.zero? ? 1 : [@top_k, row.bytesize/8].min, @temperature, @top_p, @min_p, seed, position)
     end
 
     def format_prompt(text)

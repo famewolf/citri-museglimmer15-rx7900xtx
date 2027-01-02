@@ -104,15 +104,29 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
 
     # A token that the format refuses is drawn again among those it accepts,
     # as llama.cpp does with a grammar, so that the format has no effect on a
-    # reply that keeps to it. The block gives the logits of all tokens.
-    def sample(row, rng)
+    # reply that keeps to it. The block gives the logits of all tokens. The
+    # second draw gets another seed: reusing the first draw's times biases the
+    # accepted tokens by how likely they were to lose the first race.
+    def sample(row, seed, position)
       id = super
       return id if @format.nil? || @format.after(token(id))
       logits = yield.unpack('e*')
       ids = row.unpack('L<e'*(row.bytesize/8)).each_slice(2).map(&:first)
       ids |= @format.expected.flat_map { |t| t.is_a?(Symbol) ? [@marks.key(t.name)] : @token_ids.fetch(t) }
       ids = ids.select { |i| @format.after(token(i)) }.sort_by { |i| -logits[i] }.first(@top_k)
-      Sampling.draw(Sampling.distribution(ids, logits.values_at(*ids), @temperature, @top_p, @min_p), rng)
+      Race.draw(ids.flat_map { |i| [i, logits[i]] }.pack('L<e'*ids.size), ids.size,
+                @temperature, @top_p, @min_p, self.class.redraw_seed(seed), position)
+    end
+
+    # The seed of the redraw, mixed with SplitMix64 as src/race.c mixes the
+    # seed, so that it is reproducible and apart from the seed itself and its
+    # neighbors.
+    MASK64 = 2**64-1
+    def self.redraw_seed(seed)
+      z = (seed + 0x9e3779b97f4a7c15) & MASK64
+      z = ((z ^ (z >> 30)) * 0xbf58476d1ce4e5b9) & MASK64
+      z = ((z ^ (z >> 27)) * 0x94d049bb133111eb) & MASK64
+      z ^ (z >> 31)
     end
 
     # A token as MuseCallFormat takes it.

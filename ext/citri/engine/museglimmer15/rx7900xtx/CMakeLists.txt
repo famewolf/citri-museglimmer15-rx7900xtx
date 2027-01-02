@@ -19,8 +19,8 @@ add_subdirectory("${llama_src}" llama EXCLUDE_FROM_ALL)
 find_package(Vulkan REQUIRED)
 find_package(OpenMP REQUIRED COMPONENTS C)
 
-add_library(citri_museglimmer15_rx7900xtx MODULE bindings.c compute.c weights.c vocab.c vision.c
-    "${root}/src/compute.c" "${root}/src/compact.c" "${root}/src/weights.c")
+add_library(citri_museglimmer15_rx7900xtx MODULE bindings.c compute.c weights.c vocab.c vision.c race.c
+    "${root}/src/compute.c" "${root}/src/compact.c" "${root}/src/race.c" "${root}/src/weights.c")
 set_target_properties(citri_museglimmer15_rx7900xtx PROPERTIES LINKER_LANGUAGE CXX)
 target_include_directories(citri_museglimmer15_rx7900xtx PRIVATE "${root}/src" "${llama_src}/ggml/src" "${llama_src}/tools/mtmd"
     "${RUBY_HEADER_DIR}" "${RUBY_ARCH_HEADER_DIR}")

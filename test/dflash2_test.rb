@@ -46,16 +46,16 @@ class DFlash2Test < Minitest::Test
     def rest_lattice = raise('no long round')
     def row(before) = (0...TOKENS).zip(@target[before.last(2)]).flatten.pack('L<e'*TOKENS)
 
-    # The emitted tokens of one round from the anchor.
-    def round(anchor, sampling, rng, wide)
+    # The emitted tokens of one round from the anchor, at position 0.
+    def round(anchor, sampling, seed, wide)
       pace = M::DFlash2::Pace.new
       pace.add(0, 1e9) if wide # any extra token pays
-      ids, parents = M::DFlash2.tree(self, 0, anchor, wide ? 16 : 8, sampling, pace)
+      ids, parents = M::DFlash2.tree(self, 0, anchor, wide ? 16 : 8, sampling, seed, pace)
       @widths = (@widths || []) | [ids.size]
       texts = [[0, anchor]]
       ids.each_with_index { |id, i| texts << texts[parents[i+1]]+[id] }
       rows = texts.map { |text| row(text) }
-      path, id, = M::DFlash2.follow(ids, parents, rows, sampling, rng)
+      path, id, = M::DFlash2.follow(ids, parents, rows, sampling, seed, 0)
       @followed = @followed.to_i + path.size
       path.map { |r| ids[r-1] }+[id]
     end
@@ -67,15 +67,18 @@ class DFlash2Test < Minitest::Test
     toy = Toy.new
     sampling = M::Sampling.new(temperature: 1.0, top_p: 1.0)
     [false, true].each do |wide|
-      rng = Random.new(3)
       n = 10_000
       counts = Hash.new(0)
-      n.times do
-        text = toy.round(1, sampling, rng, wide)
+      n.times do |seed|
+        text = toy.round(1, sampling, seed, wide)
         # Rounds end after any number of tokens: complete the text to three
         # tokens from the target itself.
-        text << sampling.sample(toy.row([0, 1]+text), rng) while text.size < 3
+        text << sampling.sample(toy.row([0, 1]+text), seed, text.size+1) while text.size < 3
         counts[text.first(3)] += 1
+        # The drafts change how many tokens a round brings, not which.
+        alone = []
+        alone << sampling.sample(toy.row([0, 1]+alone), seed, alone.size+1) while alone.size < text.size
+        assert_equal alone, text
       end
       chance = lambda do |text|
         before = [0, 1]
@@ -92,19 +95,34 @@ class DFlash2Test < Minitest::Test
 
   def tree(confidences, pace: M::DFlash2::Pace.new, width: 16)
     drafter = Drafter.new(confidences)
-    ids, parents, = M::DFlash2.tree(drafter, 0, 1, width, M::Sampling.new(temperature: 0), pace)
+    ids, parents, = M::DFlash2.tree(drafter, 0, 1, width, M::Sampling.new(temperature: 0), 1, pace)
     [ids, parents, drafter.rests]
   end
 
   def test_a_tree_takes_the_likeliest_token_that_follows_it
-    # Trusted chances: 0.26 for 100, then 0.12 for 101 and 0.055 for 102; 103
-    # has 0.025, less than the anchor's other tokens with 0.050 each.
+    # Chances: 0.30 for 100, then 0.19, 0.13, 0.08 and 0.053 for those after it;
+    # 105 has 0.034, less than the anchor's other tokens with 0.047 each.
     ids, parents, = tree([0.4]+[0.8]*6, width: 8)
-    assert_equal [[100, 101, 102, 1000, 1001, 1002, 1003], [nil, 0, 1, 2, 0, 0, 0, 0]], [ids, parents]
+    assert_equal [[100, 101, 102, 103, 104, 1000, 1001], [nil, 0, 1, 2, 3, 4, 0, 0]], [ids, parents]
     # Every token follows a row before its own.
     ids, parents, = tree([0.3]*7, width: 8)
     assert_equal 7, ids.size
     parents.drop(1).each_with_index { |parent, i| assert_operator parent, :<=, i }
+  end
+
+  # With the same scores as the target's, a draft that did not know the draws
+  # could be right half of the time at most.
+  def test_a_tree_follows_the_draws
+    logits = [0.5, 0.3, 0.2].map { |p| Math.log(p) }+[-30.0]*13
+    lattice = ([*0...16]+logits*16).pack('e*')
+    row = [*0...16].zip(logits).flatten.pack('L<e'*16)
+    sampling = M::Sampling.new(temperature: 1.0, top_p: 1.0)
+    hits = (0...10_000).count do |seed|
+      M::Race.tree(lattice, 1, 1.0, seed, 5).first[1] == sampling.sample(row, seed, 5)
+    end
+    assert_operator hits, :>, 8_000
+    # Greedy requests draw nothing.
+    assert_equal 1, (0...100).map { |seed| M::Race.tree(lattice, 3, 0.0, seed, 5) }.uniq.size
   end
 
   def test_sixteen_rows_must_pay_for_their_time
