@@ -24,16 +24,16 @@ Build with `rake`, and `rake diagnostics` for the benchmark tools. The pinned ll
 
 ## Strata's frozen prompts
 
-The README's figures, measured at `b657d66`: each fresh process read one of Strata's frozen 65,024-token trial-zero prompts (English and code, 59,253 and 59,256 tokens with Muse Glimmer's tokenizer) once, as one user turn at reasoning strength 8, the lowest Muse Glimmer has, in the default 262,144-token window. It then generated 256 tokens from there at temperature 1 (with the GGUF's top-p 0.95 and top-k 64) for each of several seeds: 20 with DFlash2 and 3 without. Prefill is the prompt evaluation; decode excludes the first token, and is the mean of the runs' rates with their standard deviation. Every run found the prompt's three secret codes.
+The README's figures, measured at `b657d66`, and decode with DFlash2 at `418b79d` with Mesa 26.2.4: each fresh process read one of Strata's frozen 65,024-token trial-zero prompts (English and code, 59,253 and 59,256 tokens with Muse Glimmer's tokenizer) once, as one user turn at reasoning strength 8, the lowest Muse Glimmer has, in the default 262,144-token window. It then generated 256 tokens from there at temperature 1 (with the GGUF's top-p 0.95 and top-k 64) for each of several seeds: 20 with DFlash2 and 3 without. Prefill is the prompt evaluation; decode excludes the first token, and is the mean of the runs' rates with their standard deviation. Every run found the prompt's three secret codes.
 
 | Workload | Prefill | Decode | Prefill (DFlash2) | Decode (DFlash2) | Tokens per round |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| English | 1,553 | 51.09 ± 0.09 | 1,565 | 146.7 ± 8.1 | 3.82 |
-| Python | 1,555 | 51.17 ± 0.01 | 1,564 | 171.9 ± 14.6 | 4.48 |
+| English | 1,553 | 51.09 ± 0.09 | 1,565 | 161.4 ± 11.2 | 4.34 |
+| Python | 1,555 | 51.17 ± 0.01 | 1,564 | 188.3 ± 19.4 | 5.03 |
 
 DFlash2's rate depends on how predictable the text is: when the Python mean was 148.6, single runs ranged from about 125 to 176 tokens/s. The mean of 20 has a standard error of about 2%. To judge a smaller change, compare the drafting rules on the same rounds.
 
-Earlier versions of this table gave one greedy run each, 142.65 on Python for release 0.3.4. That release measures 118.7 ± 9.9 this way. The steps from there, on Python and English and with Mesa 25.2.8: 129.3 and 108.5 with long rounds (`4520f90`), 133.8 and 109.4 with the attention of `3024677`, 142.2 and 116.2 with weights stored in 132-word tiles (the same rounds as `3024677`), 144.8 and 124.6 with the row strips of `89e5766`, which replaced those tiles, 148.6 and 127.6 with the three changes of "Waits in verification" below, 158.1 and 135.5 with those of "Waits in the drafter, the CPU and full attention" (the same rounds as the strips, 3 and then 8% shorter; release 0.3.6), and 175.5 and 152.2 mostly with "Branches" and "The likeliest tree", whose rounds emit more tokens. The strips round differently, so their runs drew other texts: a round takes 28.3 and 27.6 ms, from 29.8 and 29.3 (5 and 6% less), and the rest of the difference is the texts'. Prefill varies by about 3% between sessions; of these changes only `79d6416` altered it, from 1,307 to 1,341 tokens/s in alternating runs. Over ten variations of the prompt's last words, 0.3.4 decoded greedily at 128.0 ± 9.4 (118 to 142, the unchanged prompt being the fastest) and at 121.0 ± 10.7 at temperature 1.
+Earlier versions of this table gave one greedy run each, 142.65 on Python for release 0.3.4. That release measures 118.7 ± 9.9 this way. The steps from there, on Python and English and with Mesa 25.2.8: 129.3 and 108.5 with long rounds (`4520f90`), 133.8 and 109.4 with the attention of `3024677`, 142.2 and 116.2 with weights stored in 132-word tiles (the same rounds as `3024677`), 144.8 and 124.6 with the row strips of `89e5766`, which replaced those tiles, 148.6 and 127.6 with the three changes of "Waits in verification" below, 158.1 and 135.5 with those of "Waits in the drafter, the CPU and full attention" (the same rounds as the strips, 3 and then 8% shorter; release 0.3.6), and 175.5 and 152.2 mostly with "Branches" and "The likeliest tree", whose rounds emit more tokens. With Mesa 26.2.4, "Drafts that know the draws" takes them from 171.5 and 146.4 to 188.3 and 161.4. The strips round differently, so their runs drew other texts: a round takes 28.3 and 27.6 ms, from 29.8 and 29.3 (5 and 6% less), and the rest of the difference is the texts'. Prefill varies by about 3% between sessions; of these changes only `79d6416` altered it, from 1,307 to 1,341 tokens/s in alternating runs. Over ten variations of the prompt's last words, 0.3.4 decoded greedily at 128.0 ± 9.4 (118 to 142, the unchanged prompt being the fastest) and at 121.0 ± 10.7 at temperature 1.
 
 `bin/citri-bench` runs the server's engine. It reads the prompt once, and decodes with each seed from a checkpoint at the prompt's end.
 
@@ -59,7 +59,7 @@ The same Python prompt with two smaller quantizations and Meta's INT4 drafter, U
 | Ora 3.1bpw | 25.2.8 | 1,188 | 173 |
 | Ora 3.1bpw | 26.2.4 | 1,047 | 167 |
 
-With Mesa 26.2.4, they decode about as fast as INT4 (171.9), and UD-IQ2_XXS prefills 29% slower (1,115 against 1,564). Before #41, they decoded at 118 to 128 tokens/s, and Ora prefilled at 790 (Mesa 25.2.8) and 741 (26.2.4).
+With Mesa 26.2.4, they decoded about as fast as INT4 then did (171.9), and UD-IQ2_XXS prefills 29% slower (1,115 against 1,564). Before #41, they decoded at 118 to 128 tokens/s, and Ora prefilled at 790 (Mesa 25.2.8) and 741 (26.2.4).
 
 ## The server
 
