@@ -25,12 +25,11 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         total + SharedRegion.extra_bytes(body, drafter) + drafter.ring_bytes
       end
 
-      # What the arenas have in common, without a shared region.
-      def shared_ranges
-        return [] if share
-        heads = [head, drafter].compact
-        [body, heads].zip([:workspace_span, :head_span]).map { |graphs, span| SharedRanges.new(graphs.to_h { |g| [g, g.public_send(span)] }) }
-      end
+      # What the arenas have in common, without a shared region: the groups'
+      # workspaces and the output head.
+      def shared_ranges = share ? [] : [shared_workspace, shared_head]
+      def shared_workspace = SharedRanges.new(body.to_h { |g| [g, g.workspace_span] })
+      def shared_head = SharedRanges.new([head, drafter].compact.to_h { |g| [g, g.head_span] })
     end
 
     def self.build(model, draft_model, capacity, share: false)
@@ -170,19 +169,19 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         build = self.class.build(@model, @draft_model, @capacity, share: @share_drafter)
       end
       graphs = build.body + [build.head]
-      # With images encoded on the GPU, the drafter stays in a region of its
-      # own when it does not share one, so that the encoder can take its
-      # memory (make_room).
+      # With images encoded on the GPU, the drafter and the output head stay in
+      # a region of their own when the drafter does not share one, so that the
+      # encoder can take their memory (make_room).
       @slots = SessionSlots.new(build.body + [build.drafter].compact) unless @share_drafter
       @region = if @share_drafter
                   SharedRegion.new(graphs, build.drafter)
                 elsif build.drafter && @images
-                  SharedRegion.new([], build.drafter, elsewhere: [build.drafter.session_span, build.drafter.head_span])
+                  SharedRegion.new([], build.drafter, slots: true, head: build.head)
                 end
-      common = build.shared_ranges
+      common = [(build.shared_workspace unless @share_drafter), (build.shared_head unless @region)]
       taps = @draft_model ? @draft_model.metadata.fetch('dflash.target_layers') : []
       MuseVerifier.open(@model, @capacity, taps: taps, batch: MuseGlimmer::RING_SLACK,
-                        gpu_index: @gpu_index, graphics_queue: @graphics_queue, lifetime: @lifetime, graphs: graphs, region: [(@region if @share_drafter), *common],
+                        gpu_index: @gpu_index, graphics_queue: @graphics_queue, lifetime: @lifetime, graphs: graphs, region: [@region, *common],
                         ring: (window if @share_drafter), slots: @slots) do |target|
         @target = target
         target.set_images(@images, @image_token) if @images

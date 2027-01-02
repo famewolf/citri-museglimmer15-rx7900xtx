@@ -33,12 +33,16 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
       end
     end
 
-    # elsewhere: the words first...last of the drafter's arena that are not here
-    # but in SessionSlots or SharedRanges.
-    def initialize(verifiers, drafter, elsewhere: [])
-      @verifiers, @drafter = verifiers, drafter
-      cuts = [0, *elsewhere.sort.flatten.map { |word| word*4 }, drafter.arena_bytes]
-      @drafter_ranges = cuts.each_slice(2).filter_map { |start, stop| [start, stop-start] if stop > start }
+    # slots: whether the sessions' memory is in SessionSlots, not here. head:
+    # the target's graph whose output head is the drafter's, here. It leaves and
+    # comes back with the drafter, so the target must not run meanwhile.
+    def initialize(verifiers, drafter, slots: false, head: nil)
+      @verifiers, @drafter, @head = verifiers, drafter, head
+      @drafter_ranges = [[0, drafter.arena_bytes]]
+      if slots
+        first, last = drafter.session_span.map { |word| word*4 }
+        @drafter_ranges = [[0, first], [last, drafter.arena_bytes-last]].reject { |_, length| length.zero? }
+      end
       verifiers.each(&:check_prefill_ranges)
     end
 
@@ -52,14 +56,16 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
     end
 
     # After graph's upload: the host image of what the other users overwrite.
+    # The drafter's has the head.
     def keep(graph, ctx)
+      return if graph.equal?(@head) || !@placements[graph]
       ranges = if graph.equal?(@drafter)
                  stop = (graph.temporaries_base || graph.arena_bytes/4)*4
                  @drafter_ranges.filter_map { |start, length| [start, [length, stop-start].min] if start < stop }
                else
                  graph.prefill_image_ranges
                end
-      Compute.check(Compute.keep_image(ctx, ranges.flatten.pack('Q*'))) if @placements[graph]
+      Compute.check(Compute.keep_image(ctx, ranges.flatten.pack('Q*')))
     end
 
     private
@@ -77,10 +83,23 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         at += ranges.sum(&:last)
       end
       @placements[@drafter] = [0, @drafter_ranges]
+      @placements[@head] = place_head if @head
       @saved_bytes = at
       @bytes = [at, (@drafter_ranges.sum(&:last)+page-1)/page*page].max
       region = @region = Compute.create_region(ctx, @bytes)
       lifetime.defer { Compute.free_region(region) }
+    end
+
+    # Where the drafter's output head is in the region, for the target's.
+    def place_head
+      (first, last), (target_first, target_last) = [@drafter, @head].map { |g| g.head_span.map { |word| word*4 } }
+      raise 'the output heads differ in size' unless last-first == target_last-target_first
+      at = 0
+      @drafter_ranges.each do |start, length|
+        return [at+first-start, [[target_first, last-first]]] if first >= start && last <= start+length
+        at += length
+      end
+      raise "the drafter's output head is not in the region"
     end
   end
 
