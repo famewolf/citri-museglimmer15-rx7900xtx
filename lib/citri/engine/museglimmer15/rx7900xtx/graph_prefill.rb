@@ -301,7 +301,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
       pinned_temporaries.uniq.each do |addr|
         locations[addr] = reserve(@temporary.fetch(addr)) if @temporary.key?(addr)
       end
-      base = @words
+      base = align_to_page
       movable = spans.reject { |addr,_| locations.key?(addr) }
       pinned = locations.dup
       placements,stop = pack_temporaries(movable,base,others.map(&:last))
@@ -327,6 +327,8 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         end
         small, @words = pack_temporaries(movable, stop, others.map(&:last), sizes)
         decode = resolver.call(pinned.merge(small))
+      else
+        @workspace_span = [base, align_to_page]
       end
       @resolve = decode
       @position,@input,@output = [@position,@input,@output].map(&resolve)
@@ -342,5 +344,9 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
     # With split temporaries: the words of the batch-wide placement, which
     # only the prefill schedule reads.
     public attr_reader :prefill_temporaries
+
+    # Without them: the words, in whole pages, of the temporaries that nothing
+    # reads after this graph's part of a run (see SharedRanges).
+    public attr_reader :workspace_span
   end
 end

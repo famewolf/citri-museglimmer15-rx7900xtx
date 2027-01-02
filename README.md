@@ -30,7 +30,7 @@ The gem brings in the `citri` gem and fetches the llama.cpp commit it pins. `cit
 
 The first start downloads Meta's [Muse Glimmer 1.5 30B GGUF](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF) into the Hugging Face cache: the INT4 model (15.7 GB), its DFlash2 drafter (1.9 GB) and its vision projector (1.7 GB). Later starts reuse them, also offline.
 
-On an RX 7900 XTX, the server keeps four sessions of up to 262,144 tokens in GPU memory by default and uses 21.1 GiB after startup, and about 1.7 GiB more once it has encoded an image. Other sessions move to main memory.
+On an RX 7900 XTX, the server keeps five sessions of up to 262,144 tokens in GPU memory by default and uses 21.1 GiB after startup, and about 1.9 GiB more once it has encoded an image. Other sessions move to main memory.
 
 The main options are:
 
@@ -38,7 +38,7 @@ The main options are:
 - `--listen [HOST:]PORT`: listen on another address. Without `--listen`, `citri` answers one prompt from stdin; the answer goes to stdout and the reasoning to stderr.
 - `--context-size N`: the longest session, in tokens (default 262,144, or less to fit in GPU memory).
 - `--parallel N`: answer up to N requests at a time, in turns of about a second (default 1).
-- `--gpu-sessions N`: keep N sessions in GPU memory (default: as many as fit beside the image encoder). With 1, the server uses 17.6 GiB.
+- `--gpu-sessions N`: keep N sessions in GPU memory (default: as many as fit beside the image encoder). With 1, the server uses 16.5 GiB.
 - `--cache-size MIB`: main memory for the other sessions (default 4,096).
 - `--draft FILE`, `--mmproj FILE`: use a local drafter or vision projector.
 - `--disable-draft`, `--disable-vision`: run without speculative decoding or image input.

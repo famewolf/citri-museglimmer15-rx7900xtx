@@ -147,8 +147,8 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
       return super unless name == 'output.weight' && @layer.nil?
       @head ||= begin
         t = @target_head = @target.tensors.fetch(name)
-        @words = (@words + 15) & ~15
-        [reserve((weight_row_bytes(t, false)*@vocab+3)/4), t, false]
+        offset, @head_span = in_pages { reserve((weight_row_bytes(t, false)*@vocab+3)/4) }
+        [offset, t, false]
       end
     end
 

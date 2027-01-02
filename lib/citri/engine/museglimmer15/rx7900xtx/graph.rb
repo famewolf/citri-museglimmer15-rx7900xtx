@@ -303,6 +303,20 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
 
     def bits(x) = [x].pack('e').unpack1('L<')
 
+    # Sparse binding maps whole pages: 64 KiB in RADV since Mesa 26.2, 4 KiB
+    # before.
+    PAGE_WORDS = 64 * 1024 / 4
+
+    def align_to_page = @words = (@words + PAGE_WORDS-1) / PAGE_WORDS * PAGE_WORDS
+
+    # Runs the block with what it reserves in whole pages of its own. Returns
+    # its result and the pages, as words first...last.
+    def in_pages
+      first = align_to_page
+      result = yield
+      [result, [first, align_to_page]]
+    end
+
     def reserve(words)
       offset = @words
       @words += words

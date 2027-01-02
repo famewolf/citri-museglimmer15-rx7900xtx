@@ -254,11 +254,16 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
       super(x, first, residual: residual, extra: [0, 0, 1, dense_scratch(rows, slices), slices])
     end
 
-    # The kernels read strips in vectors of four words.
+    # The kernels read strips in vectors of four words. The output head has
+    # pages of its own (head_span), which the drafter's arena can share.
     def weight(name)
-      @words = (@words + 15) & ~15 unless @owner || @weights.key?(@layer ? "blk.#{@layer}.#{name}" : name)
-      super
+      return super if @owner || @weights.key?(@layer ? "blk.#{@layer}.#{name}" : name)
+      @words = (@words + 15) & ~15
+      return super unless name == 'output.weight'
+      found, @head_span = in_pages { super }
+      found
     end
+    public attr_reader :head_span
     WAVE32 = (%w[tile_matvec qwen4_backbone_wmma muse_matrix_int8 muse_matrix_swiglu muse_matrix_f16 muse_matrix_f16_swiglu muse_verify_int8 muse_verify_swiglu muse_verify_f16 muse_prompt_attention muse_prompt_attention4 muse_prompt_attention_full muse_prompt_attention_full_short] + [1, 2, 4, 8].flat_map { |t| %w[muse_verify_rows muse_verify_rows_swiglu muse_rows muse_rows_swiglu].map { |name| "#{name}#{t}" } }).freeze
     def variant_loader(shader) = WAVE32.include?(shader) ? :add_wave32_variant : shader.start_with?('muse_dense_') ? :add_wave64_variant : super
     # The kernel of matrix prompt attention, and the query heads for which its
@@ -831,19 +836,14 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
 
     # What belongs to a session (the K/V and the rings) lies together, in whole
     # pages, so that it can be bound to other memory (SessionSlots): the words
-    # first...last. Its parts are 16-byte aligned. The page is that of sparse
-    # binding: 64 KiB in RADV since Mesa 26.2, 4 KiB before.
+    # first...last. Its parts are 16-byte aligned.
     attr_reader :session_span
     public :session_span
-    PAGE_WORDS = 64 * 1024 / 4
 
     def reserve_session(words)
       @session_span ||= begin
-        @words = (@words + PAGE_WORDS-1) / PAGE_WORDS * PAGE_WORDS
-        first = reserve(session_parts.sum { |part| (part + 3) & ~3 })
-        @words = (@words + PAGE_WORDS-1) / PAGE_WORDS * PAGE_WORDS
-        @session_next = first
-        [first, @words]
+        @session_next, span = in_pages { reserve(session_parts.sum { |part| (part + 3) & ~3 }) }
+        span
       end
       offset = @session_next
       @session_next += (words + 3) & ~3
