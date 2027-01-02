@@ -161,8 +161,8 @@ class MuseSamplingTest < Minitest::Test
     assert_operator chi, :<, 10.83, "write #{writes}/#{n}, expected #{expected}"
   end
 
-  # Scenario A of VERDICT-REBASE50: accepted tokens inside and outside the
-  # first nucleus; write is outside it (top_p 0.95).
+  # Accepted tokens inside and outside the first nucleus; write is outside it
+  # (top_p 0.95).
   def test_redraw_follows_the_target_inside_and_outside_the_nucleus
     n = 20_000
     draws = tool_draws({x: 0.50, shell: 0.47, write: 0.03}, top_p: 0.95, top_k: 64, n: n)
@@ -172,8 +172,8 @@ class MuseSamplingTest < Minitest::Test
     assert_write_chance 0.03/0.97, draws, n
   end
 
-  # Scenario B of VERDICT-REBASE50: top_k 2 keeps write and the refused x in
-  # the row; shell is accepted only after the redraw.
+  # top_k 2 keeps write and the refused x in the row; shell is accepted only
+  # after the redraw.
   def test_redraw_follows_the_target_across_the_top_k_cut
     n = 20_000
     draws = tool_draws({x: 1.0, shell: 1.0, write: 1.0}, top_p: 1.0, top_k: 2, n: n)

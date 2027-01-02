@@ -367,7 +367,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
       timings&.finish_prompt
       if @drafter
         _, _, drafted, accepted, = MuseDFlash.decode(@target, @drafter, @vocab, token, limit, @capacity, @target.widest, sampling, seed,
-                                                     between: method(:take_turns), drafter: @wrap_drafter.call(DFlash2::Drafter.new(@drafter)), &emit)
+                                                     between: method(:take_turns), drafter: @wrap_drafter.call(DFlash2::Drafter.new(@drafter, seed)), &emit)
         timings&.record_drafts(drafted, accepted)
       else
         limit.times do |i|

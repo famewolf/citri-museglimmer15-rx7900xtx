@@ -23,7 +23,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         @seen = 0
       end
 
-      def draft(tokens, anchor, width, sampling, seed, position)
+      def draft(tokens, anchor, width, sampling)
         added = tokens[@seen..] << anchor
         @comparison.result(added) if @seen > 0
         @lookup.add(added)
@@ -34,7 +34,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         if @used == @lookup
           ids, parents = found, [nil, *0...found.size] # each token follows the one before
         else
-          ids, parents = @dflash2.draft(tokens, anchor, width, sampling, seed, position)
+          ids, parents = @dflash2.draft(tokens, anchor, width, sampling)
         end
         @comparison.round(tokens.size, found, (ids if @used == @dflash2))
         [ids, parents]

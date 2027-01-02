@@ -16,7 +16,7 @@ static VALUE tree(VALUE self, VALUE lattice, VALUE count, VALUE temperature, VAL
     long bytes = 272 * sizeof(float), depths = RSTRING_LEN(StringValue(lattice)) / bytes;
     int n = NUM2INT(count);
     double t = NUM2DBL(temperature);
-    if (n < 1 || n > CITRI_TREE_NODES || depths < 1 || depths > CITRI_TREE_NODES || RSTRING_LEN(lattice) % bytes || !(t > 0))
+    if (n < 1 || n > CITRI_TREE_NODES || depths < 1 || depths > CITRI_TREE_NODES || RSTRING_LEN(lattice) % bytes || !(t >= 0))
         rb_raise(rb_eArgError, "invalid tree");
     CitriNode nodes[CITRI_TREE_NODES];
     n = citri_race_tree((const float *)RSTRING_PTR(lattice), (int)depths, n, t, NUM2ULL(seed), NUM2ULL(position), nodes);

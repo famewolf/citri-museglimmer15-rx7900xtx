@@ -124,10 +124,10 @@ class ContextNgramTest < Minitest::Test
     prefix = (1..16).to_a
     drafter = Ngram::Drafter.new(dflash2 = Fixed.new([100, 101, 102, 103], []))
     text = prefix + (100..160).to_a + prefix
-    assert_equal dflash2.ids, drafter.draft(text[0...-1], text.last, 16, nil, 1, text.size-1).first
+    assert_equal dflash2.ids, drafter.draft(text[0...-1], text.last, 16, nil).first
     drafter.accepted(4)
     text += [100, 101, 102, 103, 999, 105, 106, 107]
-    assert_equal dflash2.ids, drafter.draft(text[0...-1], text.last, 16, nil, 1, text.size-1).first
+    assert_equal dflash2.ids, drafter.draft(text[0...-1], text.last, 16, nil).first
     drafter.accepted(0)
     assert_equal [4, 0], dflash2.taken
   end
@@ -165,7 +165,7 @@ class ContextNgramTest < Minitest::Test
     target, dflash2 = Target.new(prompt, reply, log = []), DFlash2.new(log)
     dflash2.inject(defer: true)
     out = []
-    drafter = engine.allocate.drafter(M::DFlash2::Drafter.new(dflash2))
+    drafter = engine.allocate.drafter(M::DFlash2::Drafter.new(dflash2, 1))
     M::Vocab.stub(:eog?, false) do
       M::MuseDFlash.decode(target, dflash2, nil, reply.first, reply.size, capacity, 16, M::Sampling.new(temperature: 0), 1, drafter: drafter) { |id| out << id }
     end
@@ -244,7 +244,7 @@ class ContextNgramTest < Minitest::Test
     dflash2 = DFlash2.new(log)
     dflash2.inject(defer: true)
     out = []
-    drafter = engine.allocate.drafter(M::DFlash2::Drafter.new(dflash2))
+    drafter = engine.allocate.drafter(M::DFlash2::Drafter.new(dflash2, seed))
     M::Vocab.stub(:eog?, false) do
       M::MuseDFlash.decode(target, dflash2, nil, anchor, limit, 1_000, 16, sampling, seed, drafter: drafter) { |id| out << id }
     end

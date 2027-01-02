@@ -100,14 +100,29 @@ class DFlash2Test < Minitest::Test
   end
 
   def test_a_tree_takes_the_likeliest_token_that_follows_it
-    # Trusted chances: 0.26 for 100, then 0.12 for 101 and 0.055 for 102; 103
-    # has 0.025, less than the anchor's other tokens with 0.050 each.
+    # Chances: 0.30 for 100, then 0.19, 0.13, 0.08 and 0.053 for those after it;
+    # 105 has 0.034, less than the anchor's other tokens with 0.047 each.
     ids, parents, = tree([0.4]+[0.8]*6, width: 8)
-    assert_equal [[100, 101, 102, 1000, 1001, 1002, 1003], [nil, 0, 1, 2, 0, 0, 0, 0]], [ids, parents]
+    assert_equal [[100, 101, 102, 103, 104, 1000, 1001], [nil, 0, 1, 2, 3, 4, 0, 0]], [ids, parents]
     # Every token follows a row before its own.
     ids, parents, = tree([0.3]*7, width: 8)
     assert_equal 7, ids.size
     parents.drop(1).each_with_index { |parent, i| assert_operator parent, :<=, i }
+  end
+
+  # With the same scores as the target's, a draft that did not know the draws
+  # could be right half of the time at most.
+  def test_a_tree_follows_the_draws
+    logits = [0.5, 0.3, 0.2].map { |p| Math.log(p) }+[-30.0]*13
+    lattice = ([*0...16]+logits*16).pack('e*')
+    row = [*0...16].zip(logits).flatten.pack('L<e'*16)
+    sampling = M::Sampling.new(temperature: 1.0, top_p: 1.0)
+    hits = (0...10_000).count do |seed|
+      M::Race.tree(lattice, 1, 1.0, seed, 5).first[1] == sampling.sample(row, seed, 5)
+    end
+    assert_operator hits, :>, 8_000
+    # Greedy requests draw nothing.
+    assert_equal 1, (0...100).map { |seed| M::Race.tree(lattice, 3, 0.0, seed, 5) }.uniq.size
   end
 
   def test_sixteen_rows_must_pay_for_their_time

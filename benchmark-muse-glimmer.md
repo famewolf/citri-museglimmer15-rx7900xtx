@@ -151,6 +151,29 @@ Against the cutoffs with branches (`2950fbf`), seven short prompts, ten seeds of
 
 With `bin/citri-bench` (20 seeds) Python takes 175.5 ± 13.9 tokens/s and English 152.2 ± 11.9, from 174.7 ± 21.2 and 146.3 ± 9.1.
 
+### Drafts that know the draws
+
+The seed now fixes a random number E for each position and token, and the target takes the token with the largest p/E (`src/race.c`). Each token is still drawn with its probability p, but the drafter can see E before the target runs, as in [Zero Entropy Speculative Decoding](https://arxiv.org/abs/2612.25280). A seed gives another text than before.
+
+How much E should count depends on how far the drafter's scores are from the target's. `Race.tree` uses the model of [DICE](https://arxiv.org/abs/2611.27891): a token's chance is proportional to q^A / E^B, with q the drafter's probability. A and B are fitted to the tokens that the target took, not to speed, and replace the correction above (`DFlash2::TRUST`), also for greedy requests, where E plays no part. The data are 131 replies (36,000 tokens): 51 from a coding session, and 16 each to English chat, chat in nine other languages, coding questions, English chat at temperature 0.7 and agent sessions on other projects. Leaving a kind of text out of the fit keeps A within 0.80 and 0.82 and B within 0.56 and 0.60, and changes the simulated speed by 0.1%.
+
+The same texts replayed with both trees, in tokens/s (95% intervals from resampling the replies):
+
+| Context | Mesa | Replies | Before, sampled | Now, sampled | Before, greedy | Now, greedy |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| up to 22K | 26.2.4 | 66 | 181.8 | 192.5 (+4.6 to +7.0%) | 199.3 | 203.2 (+0.9 to +3.0%) |
+| 63K to 229K | 26.2.4 | 30 | 139.4 | 158.1 (+11.0 to +15.9%) | 173.6 | 182.4 (+4.1 to +6.1%) |
+| 63K to 229K | 25.2.8 | 18 | 137.9 | 148.8 (+5.0 to +10.0%) | 178.8 | 183.0 (+0.3 to +4.4%) |
+
+The long contexts come from one coding session. With `bin/citri-bench` (20 seeds), against `9d65fd1`:
+
+| Prompt | Mesa | Before | Now |
+| --- | --- | ---: | ---: |
+| English | 26.2.4 | 146.4 ± 7.9 | 161.4 ± 11.2 |
+| Python | 26.2.4 | 171.5 ± 14.4 | 188.3 ± 19.4 |
+| English | 25.2.8 | 146.2 ± 8.7 | 152.4 ± 9.4 |
+| Python | 25.2.8 | 170.8 ± 17.4 | 171.6 ± 18.9 |
+
 ### What sixteen rows cost
 
 At 52,000 positions sixteen rows took 24.7 ms where eight took 21.4. Removing each kind of step: full attention 1.6 ms of the difference, the matrices 0.9, sliding-window attention 0.5, the small steps 0.2. Full attention then runs at 61 TFLOPS, the rate of prompt batches, so that part is arithmetic. Two changes help:

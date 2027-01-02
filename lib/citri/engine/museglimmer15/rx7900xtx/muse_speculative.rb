@@ -149,7 +149,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
   # called between rounds, and may save the state of both and restore it.
   # drafter: makes the drafts, by itself or from d's.
   module MuseDFlash
-    def self.decode(v, d, vocab, anchor, limit, capacity, width, sampling, seed, between: nil, drafter: DFlash2::Drafter.new(d))
+    def self.decode(v, d, vocab, anchor, limit, capacity, width, sampling, seed, between: nil, drafter: DFlash2::Drafter.new(d, seed))
       clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
       rounds = emitted = proposed = accepted = 0
       elapsed = Hash.new(0.0)
@@ -167,7 +167,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
         fits = [width, 8].find { |w| w <= width && pos+w <= capacity }
         ids, parents = [], nil
         if fits
-          ids, parents = drafter.draft(v.tokens, anchor, fits, sampling, seed, pos)
+          ids, parents = drafter.draft(v.tokens, anchor, fits, sampling)
           # More rows could be written past the end of the context.
           ids, parents = ids.first(fits-1), parents.first(fits)
           # The last round's features, unless DFlash2 has drafted from them.
